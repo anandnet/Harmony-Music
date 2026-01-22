@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import 'package:hive/hive.dart';
 import 'nav_parser.dart';
 
 int getDatestamp() {
@@ -69,11 +70,23 @@ Map<String, dynamic>? getFixedColumnItem(Map<String, dynamic> item, int index) {
 }
 
 ///Check if Steam Url or given epoch is expired
+///Also checks if IP in URL matches current stored IP
 bool isExpired({String? url, int? epoch}) {
   if (url != null) {
     RegExpMatch? match = RegExp(".expire=([0-9]+)?&").firstMatch(url);
     if (match != null) {
       epoch = int.parse(match[1]!);
+    }
+
+    // Check if URL contains IP parameter and if it differs from stored IP
+    RegExpMatch? ipMatch = RegExp(r"ip=([0-9.]+)&").firstMatch(url);
+    if (ipMatch != null) {
+      final urlIp = ipMatch[1]!;
+      final storedIp = _getStoredIp();
+      if (storedIp != null && storedIp != urlIp) {
+        // IP has changed, URL is invalid
+        return true;
+      }
     }
   }
 
@@ -82,6 +95,17 @@ bool isExpired({String? url, int? epoch}) {
     return false;
   }
   return true;
+}
+
+/// Get stored IP from AppPrefs if available
+String? _getStoredIp() {
+  try {
+    // ignore: depend_on_referenced_packages
+    final box = Hive.box("AppPrefs");
+    return box.get("lastKnownIp") as String?;
+  } catch (e) {
+    return null;
+  }
 }
 
 void parseMenuPlaylists(

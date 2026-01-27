@@ -11,6 +11,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: 'stable'
+          
       - name: Install InnoSetup if missing
         run: |
           if (-not (Get-Command "innosetup" -ErrorAction SilentlyContinue)) {

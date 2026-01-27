@@ -15,6 +15,7 @@ import '/ui/widgets/link_piped.dart';
 import '/services/music_service.dart';
 import '/ui/player/player_controller.dart';
 import '/ui/utils/theme_controller.dart';
+import '../connect/connect_screen.dart';
 import 'components/custom_expansion_tile.dart';
 import 'settings_screen_controller.dart';
 
@@ -635,6 +636,16 @@ class SettingsScreen extends StatelessWidget {
                   icon: Icons.miscellaneous_services,
                   title: "misc".tr,
                   children: [
+                    ListTile(
+                      contentPadding: const EdgeInsets.only(left: 5, right: 10),
+                      title: const Text("Harmony Connect"),
+                      subtitle: const Text("Sync playback with other devices"),
+                      leading: const Icon(Icons.devices_other),
+                      onTap: () {
+                        Navigator.of(context).push(MaterialPageRoute(
+                            builder: (ctx) => const ConnectScreen()));
+                      },
+                    ),
                     ListTile(
                       contentPadding: const EdgeInsets.only(left: 5, right: 10),
                       title: Text("resetToDefault".tr),

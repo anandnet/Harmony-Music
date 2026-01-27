@@ -84,6 +84,14 @@ dependencies:
     git:
       url: https://github.com/anandnet/youtube_explode_dart.git
       ref: 1d9ec9baa806705b1d859260eeb389ec28c6b024
+  web_socket_channel: ^2.4.0
+  shelf: ^1.4.2
+  shelf_web_socket: ^1.0.4
+  shelf_router: ^1.1.4
+  nsd: ^4.1.0
+  qr_flutter: ^4.1.0
+  network_info_plus: ^7.0.0
+  scrollable_positioned_list: ^0.3.8
 dev_dependencies:
 
   # The "flutter_lints" package below contains a set of recommended lints to

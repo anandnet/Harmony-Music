@@ -21,7 +21,9 @@ import '../../models/playlist.dart';
 import '../navigator.dart';
 import 'song_download_btn.dart';
 import 'image_widget.dart';
+import 'image_widget.dart';
 import 'song_info_dialog.dart';
+import '../player/components/lyrics_sheet.dart';
 
 class SongInfoBottomSheet extends StatelessWidget {
   const SongInfoBottomSheet(this.song,
@@ -98,6 +100,20 @@ class SongInfoBottomSheet extends StatelessWidget {
               ),
             ),
             const Divider(),
+            ListTile(
+              visualDensity: const VisualDensity(vertical: -1),
+              leading: const Icon(Icons.lyrics),
+              title: const Text("Lyrics"),
+              onTap: () {
+                Navigator.of(context).pop();
+                showModalBottomSheet(
+                  context: context,
+                  isScrollControlled: true,
+                  backgroundColor: Colors.transparent,
+                  builder: (context) => const SyncedLyricsView(),
+                );
+              },
+            ),
             ListTile(
               visualDensity: const VisualDensity(vertical: -1),
               leading: const Icon(Icons.sensors),

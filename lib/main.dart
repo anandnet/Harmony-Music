@@ -21,6 +21,9 @@ import 'ui/screens/Home/home_screen_controller.dart';
 import 'ui/screens/Library/library_controller.dart';
 import 'utils/system_tray.dart';
 import 'utils/update_check_flag_file.dart';
+import 'services/connect/sync_manager.dart';
+import 'services/lyrics/lyrics_repository.dart';
+import 'ui/player/lyrics_controller.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -93,6 +96,12 @@ Future<void> startApplicationServices() async {
   Get.lazyPut(() => LibraryArtistsController(), fenix: true);
   Get.lazyPut(() => SettingsScreenController(), fenix: true);
   Get.lazyPut(() => Downloader(), fenix: true);
+
+  // Connect & Lyrics
+  Get.lazyPut(() => SyncManager());
+  Get.lazyPut(() => LyricsRepository());
+  Get.lazyPut(() => LyricsController());
+
   if (GetPlatform.isDesktop) {
     Get.lazyPut(() => SearchScreenController(), fenix: true);
     Get.put(DesktopSystemTray());

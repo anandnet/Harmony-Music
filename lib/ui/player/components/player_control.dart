@@ -1,7 +1,7 @@
 import 'package:audio_video_progress_bar/audio_video_progress_bar.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
-import 'package:ionicons/ionicons.dart';
+
 import 'package:widget_marquee/widget_marquee.dart';
 
 import '/ui/player/components/animated_play_button.dart';
@@ -32,8 +32,7 @@ class PlayerControlWidget extends StatelessWidget {
                         Colors.white,
                         Colors.white,
                         Colors.white,
-                        Colors.white,
-                        Colors.transparent
+                        Colors.transparent,
                       ],
                     ).createShader(
                         Rect.fromLTWH(0, 0, rect.width, rect.height));
@@ -58,17 +57,22 @@ class PlayerControlWidget extends StatelessWidget {
                         const SizedBox(
                           height: 5,
                         ),
-                        Marquee(
-                          delay: const Duration(milliseconds: 300),
-                          duration: const Duration(seconds: 10),
-                          id: "${playerController.currentSong.value}_subtitle",
-                          child: Text(
-                            playerController.currentSong.value != null
-                                ? playerController.currentSong.value!.artist!
-                                : "NA",
-                            textAlign: TextAlign.start,
-                            overflow: TextOverflow.ellipsis,
-                            style: Theme.of(context).textTheme.labelSmall,
+                        GestureDetector(
+                          onTap: () => playerController.onArtistNameClicked(context),
+                          child: Marquee(
+                            delay: const Duration(milliseconds: 300),
+                            duration: const Duration(seconds: 10),
+                            id: "${playerController.currentSong.value}_subtitle",
+                            child: Text(
+                              playerController.currentSong.value != null
+                                  ? playerController.currentSong.value!.artist!
+                                  : "NA",
+                              textAlign: TextAlign.start,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.labelSmall!.copyWith(
+                                    decorationColor: Colors.white54,
+                                  ),
+                            ),
                           ),
                         )
                       ],
@@ -118,7 +122,7 @@ class PlayerControlWidget extends StatelessWidget {
               IconButton(
                   onPressed: playerController.toggleShuffleMode,
                   icon: Obx(() => Icon(
-                        Ionicons.shuffle,
+                        Icons.shuffle,
                         color: playerController.isShuffleModeEnabled.value
                             ? Theme.of(context).textTheme.titleLarge!.color
                             : Theme.of(context)
@@ -128,7 +132,11 @@ class PlayerControlWidget extends StatelessWidget {
                                 .withOpacity(0.2),
                       ))),
               _previousButton(playerController, context),
-              const CircleAvatar(radius: 35, child: AnimatedPlayButton(key: Key("playButton"),)),
+              const CircleAvatar(
+                  radius: 35,
+                  child: AnimatedPlayButton(
+                    key: Key("playButton"),
+                  )),
               _nextButton(playerController, context),
               Obx(() {
                 return IconButton(
@@ -148,7 +156,6 @@ class PlayerControlWidget extends StatelessWidget {
           ),
         ]);
   }
-
 
   Widget _previousButton(
       PlayerController playerController, BuildContext context) {

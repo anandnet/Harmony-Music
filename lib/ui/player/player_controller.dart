@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'package:flutter_lyric/lyric_ui/ui_netease.dart';
+import 'package:flutter_lyric/lyric_ui/lyric_ui.dart';
 import 'package:hive/hive.dart';
 import 'package:get/get.dart';
 import 'package:flutter/material.dart';
@@ -11,6 +11,8 @@ import '../../services/downloader.dart';
 import '../screens/Playlist/playlist_screen_controller.dart';
 import '../widgets/snackbar.dart';
 import '/services/synced_lyrics_service.dart';
+import '../../services/transliteration_service.dart';
+
 import '/ui/screens/Settings/settings_screen_controller.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 import '../../services/windows_audio_service.dart';
@@ -20,6 +22,9 @@ import '../screens/Home/home_screen_controller.dart';
 import '../widgets/sliding_up_panel.dart';
 import '/models/durationstate.dart';
 import '/services/music_service.dart';
+import '/ui/navigator.dart';
+import 'components/harmony_lyric_ui.dart';
+import '../screens/Home/recommendation_controller.dart';
 
 class PlayerController extends GetxController
     with GetSingleTickerProviderStateMixin {
@@ -62,14 +67,19 @@ class PlayerController extends GetxController
   final playinfrom = PlaylingFrom(type: PlaylingFromType.SELECTION).obs;
   final showLyricsflag = false.obs;
   final isLyricsLoading = false.obs;
+  final isLyricsTransliterating = false.obs;
+  final isLyricsTransliterated = false.obs;
   final lyricsMode = 0.obs;
   bool isDesktopLyricsDialogOpen = false;
   // 0 for play, 1 for pause, 2 for blank
   final gesturePlayerVisibleState = 2.obs;
-  final lyricUi =
-      UINetease(highlight: true, defaultSize: 20, defaultExtSize: 12);
+
+  /// Returns a lyric UI configured for premium highlighting.
+  LyricUI get lyricUi => HarmonyLyricUI();
   RxMap<String, dynamic> lyrics =
       <String, dynamic>{"synced": "", "plainLyrics": ""}.obs;
+  final originalLyrics = <String, dynamic>{}.obs;
+  final lyricsOffset = 0.obs;
   ScrollController scrollController = ScrollController();
   final GlobalKey<ScaffoldState> homeScaffoldkey = GlobalKey<ScaffoldState>();
 
@@ -248,6 +258,9 @@ class PlayerController extends GetxController
   }
 
   void _listenForChangesInDuration() {
+    MediaItem? _prevSong;
+    DateTime? _prevSongStartTime;
+
     _audioHandler.mediaItem.listen((mediaItem) async {
       final oldState = progressBarStatus.value;
       progressBarStatus.update((val) {
@@ -257,6 +270,28 @@ class PlayerController extends GetxController
       });
       if (mediaItem != null) {
         printINFO(mediaItem.title);
+
+        // ── Recommendation: skip detection ──────────────────────────────
+        // If a previous song was playing and it changed before finishing,
+        // that counts as a skip (the service will check the listen ratio).
+        final recCon = _tryGetRecommendationController();
+        if (_prevSong != null &&
+            _prevSong!.id != mediaItem.id &&
+            _prevSongStartTime != null) {
+          final prevDurSecs = _prevSong!.duration?.inSeconds ?? 0;
+          final listenedSecs =
+              DateTime.now().difference(_prevSongStartTime!).inSeconds;
+          // Only fire skip if the song wasn't near its end (last 15 s)
+          if (prevDurSecs > 0 && listenedSecs < prevDurSecs - 15) {
+            recCon?.onSongSkipped(_prevSong!);
+          }
+        }
+        _prevSong = mediaItem;
+        _prevSongStartTime = DateTime.now();
+        // ── Recommendation: play event ──────────────────────────────────
+        recCon?.onSongStarted(mediaItem);
+        // ───────────────────────────────────────────────────────────────
+
         _newSongFlag = true;
         isCurrentSongBuffered.value = false;
         currentSong.value = mediaItem;
@@ -268,6 +303,8 @@ class PlayerController extends GetxController
           await _addRadioContinuation(radioInitiatorItem!);
         }
         lyrics.value = {"synced": "", "plainLyrics": ""};
+        originalLyrics.clear();
+        lyricsOffset.value = 0;
         showLyricsflag.value = false;
         if (isDesktopLyricsDialogOpen) {
           Navigator.pop(Get.context!);
@@ -665,6 +702,64 @@ class PlayerController extends GetxController
         (await Hive.openBox("LIBFAV")).containsKey(currentSong.value!.id);
   }
 
+  void onArtistNameClicked(BuildContext context) {
+    if (currentSong.value == null) return;
+    final artists = currentSong.value!.extras?['artists'] as List?;
+    if (artists == null || artists.isEmpty) return;
+
+    // Filter only artists that have a valid browseId
+    final validArtists =
+        artists.where((a) => a['id'] != null && a['id'].toString().isNotEmpty).toList();
+    if (validArtists.isEmpty) return;
+
+    void navigateToArtist(String artistId) {
+      playerPanelController.close();
+      Get.toNamed(
+        '/artistScreen',
+        id: ScreenNavigationSetup.id,
+        preventDuplicates: true,
+        arguments: [true, artistId],
+      );
+    }
+
+    if (validArtists.length == 1) {
+      navigateToArtist(validArtists[0]['id'].toString());
+    } else {
+      // Multiple artists — show a picker
+      showModalBottomSheet(
+        context: context,
+        backgroundColor: Theme.of(context).cardColor,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+        ),
+        builder: (_) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Text(
+                  "Select Artist",
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+              ),
+              const Divider(height: 1),
+              ...validArtists.map((a) => ListTile(
+                    leading: const Icon(Icons.person_outline),
+                    title: Text(a['name']?.toString() ?? ''),
+                    onTap: () {
+                      Navigator.of(context).pop();
+                      navigateToArtist(a['id'].toString());
+                    },
+                  )),
+            ],
+          ),
+        ),
+      );
+    }
+  }
+
   Future<void> toggleFavourite() async {
     final currMediaItem = currentSong.value!;
     final box = await Hive.openBox("LIBFAV");
@@ -683,11 +778,30 @@ class PlayerController extends GetxController
       // ignore: empty_catches
     } catch (e) {}
     isCurrentSongFav.value = !isCurrentSongFav.value;
+    // ── Recommendation: like event ────────────────────────────────────────
+    _tryGetRecommendationController()
+        ?.onLikeToggled(currMediaItem.id, isLiked: isCurrentSongFav.value);
+    // ─────────────────────────────────────────────────────────────────────
     if (Get.find<SettingsScreenController>()
             .autoDownloadFavoriteSongEnabled
             .isTrue &&
         isCurrentSongFav.isTrue) {
       Get.find<Downloader>().download(currMediaItem);
+    }
+  }
+
+  // ── Let Me Sing ──────────────────────────────────────────────────────────
+
+  /// Toggles vocal removal for the current song.
+  ///
+  /// First call: processes audio with FFmpeg (shows spinner).
+
+  /// or null (used to avoid hard dependency on load order).
+  RecommendationController? _tryGetRecommendationController() {
+    try {
+      return Get.find<RecommendationController>();
+    } catch (_) {
+      return null;
     }
   }
 
@@ -736,27 +850,85 @@ class PlayerController extends GetxController
         showLyricsflag.value) {
       isLyricsLoading.value = true;
       try {
-        final Map<String, dynamic>? lyricsR =
-            await SyncedLyricsService.getSyncedLyrics(
-                currentSong.value!, progressBarStatus.value.total.inSeconds);
+        // ── 1. Fetch from lrclib and YouTube Music concurrently ─────────────
+        isLyricsTransliterated.value = false;
+        final lrclibFuture = SyncedLyricsService.getSyncedLyrics(
+            currentSong.value!, progressBarStatus.value.total.inSeconds);
+
+        final ytFuture = Future<String?>(() async {
+          try {
+            final related = await _musicServices
+                .getWatchPlaylist(
+                    videoId: currentSong.value!.id, onlyRelated: true)
+                .timeout(const Duration(seconds: 4));
+            final relatedLyricsId = related['lyrics'];
+            if (relatedLyricsId != null) {
+              return await _musicServices
+                  .getLyrics(relatedLyricsId)
+                  .timeout(const Duration(seconds: 4));
+            }
+          } catch (_) {}
+          return null;
+        });
+
+        final results = await Future.wait([lrclibFuture, ytFuture]);
+        final Map<String, dynamic>? lyricsR = results[0] as Map<String, dynamic>?;
+        final String? ytPlain = results[1] as String?;
+
         if (lyricsR != null) {
           lyrics.value = lyricsR;
           isLyricsLoading.value = false;
           return;
         }
-        final related = await _musicServices.getWatchPlaylist(
-            videoId: currentSong.value!.id, onlyRelated: true);
-        final relatedLyricsId = related['lyrics'];
-        if (relatedLyricsId != null) {
-          final lyrics_ = await _musicServices.getLyrics(relatedLyricsId);
-          lyrics.value = {"synced": "", "plainLyrics": lyrics_};
-        } else {
-          lyrics.value = {"synced": "", "plainLyrics": "NA"};
+
+        if (ytPlain != null && ytPlain.isNotEmpty) {
+          lyrics.value = {"synced": "", "plainLyrics": ytPlain};
+          isLyricsLoading.value = false;
+          return;
         }
+
+        // ── 2. No lyrics found
+        lyrics.value = {"synced": "", "plainLyrics": "NA"};
       } catch (e) {
+        printERROR('showLyrics error: $e');
         lyrics.value = {"synced": "", "plainLyrics": "NA"};
       }
       isLyricsLoading.value = false;
+    }
+  }
+
+  Future<void> transliterateLyrics() async {
+    if (isLyricsTransliterated.value) {
+      if (originalLyrics.isNotEmpty) {
+        lyrics.value = Map<String, dynamic>.from(originalLyrics);
+        lyrics.refresh();
+      }
+      isLyricsTransliterated.value = false;
+      return;
+    }
+
+    originalLyrics.value = Map<String, dynamic>.from(lyrics);
+    final targetLang = Hive.box("AppPrefs").get("transliterationTargetLanguage") ?? "Malayalam";
+    
+    isLyricsTransliterating.value = true;
+    try {
+      if (lyrics['synced'] != null && lyrics['synced'].toString().trim().isNotEmpty) {
+        final currentSynced = lyrics['synced'].toString();
+        final newSynced = await TransliterationService.transliterateLrc(currentSynced, targetLang);
+        lyrics['synced'] = newSynced;
+        lyrics.refresh();
+        isLyricsTransliterated.value = true;
+      } else if (lyrics['plainLyrics'] != null && lyrics['plainLyrics'] != 'NA' && lyrics['plainLyrics'].toString().trim().isNotEmpty) {
+        final currentPlain = lyrics['plainLyrics'].toString();
+        final newPlain = await TransliterationService.transliterate(currentPlain, targetLang);
+        lyrics['plainLyrics'] = newPlain;
+        lyrics.refresh();
+        isLyricsTransliterated.value = true;
+      }
+    } catch (e) {
+      printERROR("Transliteration Error: $e");
+    } finally {
+      isLyricsTransliterating.value = false;
     }
   }
 

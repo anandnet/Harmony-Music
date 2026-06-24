@@ -18,6 +18,7 @@ import '/models/album.dart';
 import '../models/playlist.dart';
 import '/services/equalizer.dart';
 import '/services/stream_service.dart';
+import '/services/streaming_quality_service.dart';
 import '/models/hm_streaming_data.dart';
 import '/ui/player/player_controller.dart';
 import '../ui/screens/Home/home_screen_controller.dart';
@@ -455,8 +456,6 @@ class MyAudioHandler extends BaseAudioHandler with GetxServiceMixin {
         currentIndex = songIndex;
         final isNewUrlReq = extras['newUrl'] ?? false;
         final currentSong = queue.value[currentIndex];
-        final futureStreamInfo =
-            checkNGetUrl(currentSong.id, generateNewUrl: isNewUrlReq);
         final bool restoreSession = extras['restoreSession'] ?? false;
         isSongLoading = true;
         playbackState.add(playbackState.value
@@ -466,7 +465,28 @@ class MyAudioHandler extends BaseAudioHandler with GetxServiceMixin {
         }
 
         mediaItem.add(currentSong);
-        final streamInfo = await futureStreamInfo;
+
+        // Fetch stream URL — catch network/socket failures and surface a
+        // user-friendly offline message rather than crashing.
+        HMStreamingData streamInfo;
+        try {
+          streamInfo = await checkNGetUrl(currentSong.id, generateNewUrl: isNewUrlReq);
+        } on Exception catch (e) {
+          isSongLoading = false;
+          final msg = e.toString();
+          final isOffline = msg.contains('Failed host lookup') ||
+              msg.contains('SocketException') ||
+              msg.contains('NetworkError') ||
+              msg.contains('Connection refused');
+          Get.find<PlayerController>().notifyPlayError(
+              isOffline ? "You're offline. Check your connection." : msg);
+          playbackState.add(playbackState.value.copyWith(
+              processingState: AudioProcessingState.error,
+              errorCode: isOffline ? 503 : 500,
+              errorMessage: isOffline ? "No network" : msg));
+          return;
+        }
+
         if (songIndex != currentIndex) {
           return;
         } else if (!streamInfo.playable) {
@@ -778,7 +798,8 @@ class MyAudioHandler extends BaseAudioHandler with GetxServiceMixin {
     printINFO("Requested id : $songId");
     final songDownloadsBox = Hive.box("SongDownloads");
     if (!offlineReplacementUrl &&
-        (await Hive.openBox("SongsCache")).containsKey(songId)) {
+        (await Hive.openBox("SongsCache")).containsKey(songId) &&
+        await File("$_cacheDir/cachedSongs/$songId.mp3").exists()) {
       printINFO("Got Song from cachedbox ($songId)");
       // if contains stream Info
       final streamInfo = Hive.box("SongsCache").get(songId)["streamInfo"];
@@ -801,7 +822,8 @@ class MyAudioHandler extends BaseAudioHandler with GetxServiceMixin {
           playable: true,
           statusMSG: "OK",
           lowQualityAudio: cacheAudioPlaceholder,
-          highQualityAudio: cacheAudioPlaceholder);
+          highQualityAudio: cacheAudioPlaceholder,
+          ultraHighQualityAudio: cacheAudioPlaceholder);
     } else if (!offlineReplacementUrl && songDownloadsBox.containsKey(songId)) {
       final song = songDownloadsBox.get(songId);
       final streamInfoJson = song["streamInfo"];
@@ -824,23 +846,26 @@ class MyAudioHandler extends BaseAudioHandler with GetxServiceMixin {
           playable: true,
           statusMSG: "OK",
           highQualityAudio: audio,
-          lowQualityAudio: audio);
+          lowQualityAudio: audio,
+          ultraHighQualityAudio: audio);
 
-      if (path.contains(
-          "${Get.find<SettingsScreenController>().supportDirPath}/Music")) {
-        return streamInfo;
-      }
-      //check file access and if file exist in storage
-      final status = await PermissionService.getExtStoragePermission();
-      if (status && await File(path).exists()) {
-        return streamInfo;
+      final checkPath = path.startsWith("file://") ? path.replaceFirst("file://", "") : path;
+      if (path.contains("${Get.find<SettingsScreenController>().supportDirPath}/Music")) {
+        if (await File(checkPath).exists()) {
+          return streamInfo;
+        }
+      } else {
+        //check file access and if file exist in storage
+        final status = await PermissionService.getExtStoragePermission();
+        if (status && await File(checkPath).exists()) {
+          return streamInfo;
+        }
       }
       //in case file doesnot found in storage, song will be played online
       return checkNGetUrl(songId, offlineReplacementUrl: true);
     } else {
       //check if song stream url is cached and allocate url accordingly
       final songsUrlCacheBox = Hive.box("SongsUrlCache");
-      final qualityIndex = Hive.box('AppPrefs').get('streamingQuality') ?? 1;
       HMStreamingData? streamInfo;
       if (songsUrlCacheBox.containsKey(songId) && !generateNewUrl) {
         final streamInfoJson = songsUrlCacheBox.get(songId);
@@ -859,7 +884,7 @@ class MyAudioHandler extends BaseAudioHandler with GetxServiceMixin {
         if (streamInfo.playable) songsUrlCacheBox.put(songId, streamInfoJson);
       }
 
-      streamInfo.setQualityIndex(qualityIndex as int);
+      Get.find<StreamingQualityService>().applyQualitySelection(streamInfo);
       return streamInfo;
     }
   }
